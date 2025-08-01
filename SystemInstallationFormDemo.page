@@ -1,0 +1,136 @@
+<apex:page showHeader="true" sidebar="true">
+    <apex:slds />
+    
+    <div class="slds-scope">
+        <div class="slds-page-header">
+            <div class="slds-page-header__row">
+                <div class="slds-page-header__col-title">
+                    <div class="slds-media">
+                        <div class="slds-media__body">
+                            <div class="slds-page-header__name">
+                                <div class="slds-page-header__name-title">
+                                    <h1>
+                                        <span class="slds-page-header__title slds-truncate">System Installation Form PDF Generator</span>
+                                    </h1>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="slds-card slds-m-around_medium">
+            <div class="slds-card__header slds-grid">
+                <header class="slds-media slds-media_center slds-has-flexi-truncate">
+                    <div class="slds-media__body">
+                        <h2 class="slds-card__header-title">
+                            <span>PDF Generation Instructions</span>
+                        </h2>
+                    </div>
+                </header>
+            </div>
+            <div class="slds-card__body slds-card__body_inner">
+                <div class="slds-text-longform">
+                    <h3>How to Generate PDF</h3>
+                    <p>To generate a PDF of the System Installation Form, use the following URL pattern:</p>
+                    
+                    <div class="slds-box slds-theme_shade slds-m-vertical_small">
+                        <code>/apex/SystemInstallationFormPDF?opportunityId=YOUR_OPPORTUNITY_ID</code>
+                    </div>
+                    
+                    <h3>Required Parameters</h3>
+                    <ul>
+                        <li><strong>opportunityId</strong> - The Salesforce ID of the Opportunity record</li>
+                    </ul>
+                    
+                    <h3>Optional Parameters</h3>
+                    <ul>
+                        <li><strong>systemInstallationId</strong> - The Salesforce ID of a specific System Installation record (if available)</li>
+                    </ul>
+                    
+                    <h3>Features</h3>
+                    <ul>
+                        <li>✅ Automatically renders as PDF</li>
+                        <li>✅ Professional styling with company branding</li>
+                        <li>✅ Dynamic form sections based on metadata configuration</li>
+                        <li>✅ Displays all field types (text, checkboxes, signatures, file uploads, etc.)</li>
+                        <li>✅ Error handling and validation</li>
+                        <li>✅ Opportunity and System Installation information</li>
+                        <li>✅ Page numbering and headers/footers</li>
+                    </ul>
+                    
+                    <h3>Example URLs</h3>
+                    <div class="slds-box slds-theme_shade slds-m-vertical_small">
+                        <p><strong>Basic usage:</strong></p>
+                        <code>/apex/SystemInstallationFormPDF?opportunityId=0061234567890ABC</code>
+                        
+                        <p class="slds-m-top_small"><strong>With specific system installation:</strong></p>
+                        <code>/apex/SystemInstallationFormPDF?opportunityId=0061234567890ABC&amp;systemInstallationId=a001234567890XYZ</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="slds-card slds-m-around_medium">
+            <div class="slds-card__header slds-grid">
+                <header class="slds-media slds-media_center slds-has-flexi-truncate">
+                    <div class="slds-media__body">
+                        <h2 class="slds-card__header-title">
+                            <span>Test PDF Generation</span>
+                        </h2>
+                    </div>
+                </header>
+            </div>
+            <div class="slds-card__body slds-card__body_inner">
+                <div class="slds-form">
+                    <div class="slds-form-element">
+                        <label class="slds-form-element__label" for="oppId">Enter Opportunity ID:</label>
+                        <div class="slds-form-element__control">
+                            <input type="text" id="oppId" class="slds-input" placeholder="e.g., 0061234567890ABC" />
+                        </div>
+                    </div>
+                    
+                    <div class="slds-form-element slds-m-top_small">
+                        <label class="slds-form-element__label" for="sysInstId">System Installation ID (optional):</label>
+                        <div class="slds-form-element__control">
+                            <input type="text" id="sysInstId" class="slds-input" placeholder="e.g., a001234567890XYZ" />
+                        </div>
+                    </div>
+                    
+                    <div class="slds-form-element slds-m-top_medium">
+                        <button class="slds-button slds-button_brand" onclick="generatePDF()">Generate PDF</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        function generatePDF() {
+            var oppId = document.getElementById('oppId').value.trim();
+            var sysInstId = document.getElementById('sysInstId').value.trim();
+            
+            if (!oppId) {
+                alert('Please enter an Opportunity ID');
+                return;
+            }
+            
+            var url = '/apex/SystemInstallationFormPDF?opportunityId=' + encodeURIComponent(oppId);
+            
+            if (sysInstId) {
+                url += '&systemInstallationId=' + encodeURIComponent(sysInstId);
+            }
+            
+            // Open PDF in new window
+            window.open(url, '_blank');
+        }
+        
+        // Allow Enter key to trigger PDF generation
+        document.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                generatePDF();
+            }
+        });
+    </script>
+</apex:page>

@@ -1,0 +1,352 @@
+<apex:page controller="SystemInstallationFormPDFController" 
+           renderAs="PDF" 
+           showHeader="false" 
+           sidebar="false"
+           standardStylesheets="false"
+           applyBodyTag="false"
+           applyHtmlTag="false">
+    
+    <html>
+    <head>
+        <style>
+            @page {
+                size: A4;
+                margin: 0.5in;
+                @top-center {
+                    content: "{!headerData.title}";
+                    font-family: Arial, sans-serif;
+                    font-size: 14pt;
+                    font-weight: bold;
+                }
+                @bottom-center {
+                    content: "Page " counter(page) " of " counter(pages);
+                    font-family: Arial, sans-serif;
+                    font-size: 10pt;
+                }
+            }
+            
+            body {
+                font-family: Arial, sans-serif;
+                font-size: 10pt;
+                line-height: 1.4;
+                margin: 0;
+                padding: 0;
+            }
+            
+            .header {
+                text-align: center;
+                margin-bottom: 20px;
+                padding-bottom: 10px;
+                border-bottom: 2px solid #003366;
+            }
+            
+            .header h1 {
+                color: #003366;
+                font-size: 18pt;
+                margin: 0;
+                padding: 0;
+            }
+            
+            .header-info {
+                margin-top: 10px;
+                font-size: 9pt;
+                color: #666;
+            }
+            
+            .section {
+                margin-bottom: 15px;
+                page-break-inside: avoid;
+            }
+            
+            .section-title {
+                background-color: #f0f0f0;
+                padding: 8px;
+                font-weight: bold;
+                font-size: 11pt;
+                color: #003366;
+                border-left: 4px solid #003366;
+                margin-bottom: 10px;
+            }
+            
+            .field-row {
+                margin-bottom: 8px;
+                display: table;
+                width: 100%;
+            }
+            
+            .field-label {
+                display: table-cell;
+                width: 30%;
+                font-weight: bold;
+                vertical-align: top;
+                padding-right: 10px;
+            }
+            
+            .field-value {
+                display: table-cell;
+                width: 70%;
+                vertical-align: top;
+                border-bottom: 1px dotted #ccc;
+                padding-bottom: 2px;
+            }
+            
+            .two-column {
+                display: table;
+                width: 100%;
+            }
+            
+            .column {
+                display: table-cell;
+                width: 50%;
+                padding-right: 10px;
+            }
+            
+            .checkbox-section {
+                margin: 10px 0;
+            }
+            
+            .checkbox-item {
+                margin: 5px 0;
+            }
+            
+            .signature-section {
+                margin-top: 20px;
+                page-break-inside: avoid;
+            }
+            
+            .signature-line {
+                border-bottom: 1px solid #000;
+                width: 300px;
+                margin: 20px 0 5px 0;
+                display: inline-block;
+            }
+            
+            .date-line {
+                border-bottom: 1px solid #000;
+                width: 150px;
+                margin: 20px 0 5px 20px;
+                display: inline-block;
+            }
+            
+            .table {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 10px 0;
+            }
+            
+            .table th, .table td {
+                border: 1px solid #ccc;
+                padding: 6px;
+                text-align: left;
+                font-size: 9pt;
+            }
+            
+            .table th {
+                background-color: #f0f0f0;
+                font-weight: bold;
+            }
+            
+            .attachment-info {
+                font-style: italic;
+                color: #666;
+                font-size: 9pt;
+            }
+            
+            .status-badge {
+                padding: 3px 8px;
+                border-radius: 3px;
+                font-size: 9pt;
+                font-weight: bold;
+            }
+            
+            .status-completed {
+                background-color: #d4edda;
+                color: #155724;
+            }
+            
+            .status-draft {
+                background-color: #fff3cd;
+                color: #856404;
+            }
+            
+            .status-exempt {
+                background-color: #f8d7da;
+                color: #721c24;
+            }
+        </style>
+    </head>
+    <body>
+        <!-- Header Section -->
+        <div class="header">
+            <h1><apex:outputText value="{!headerData.title}" rendered="{!NOT(ISBLANK(headerData.title))}" /></h1>
+            <div class="header-info">
+                <apex:outputText value="{!opportunityInfo}" /><br/>
+                <apex:outputText value="Document: {!headerData.document}" rendered="{!NOT(ISBLANK(headerData.document))}" /><br/>
+                <apex:outputText value="POC: {!headerData.poc}" rendered="{!NOT(ISBLANK(headerData.poc))}" /><br/>
+                <apex:outputText value="Effective Date: {0,date,MM/dd/yyyy}" rendered="{!NOT(ISBLANK(headerData.effectiveDate))}">
+                    <apex:param value="{!headerData.effectiveDate}" />
+                </apex:outputText>
+            </div>
+        </div>
+
+        <!-- Error Message Section -->
+        <apex:outputPanel rendered="{!hasError}">
+            <div class="section">
+                <div style="background-color: #f8d7da; color: #721c24; padding: 15px; border: 1px solid #f5c6cb; border-radius: 5px; margin-bottom: 20px;">
+                    <strong>Error:</strong> {!errorMessage}
+                </div>
+            </div>
+        </apex:outputPanel>
+
+        <!-- System Installation Record Info -->
+        <apex:outputPanel rendered="{!NOT(ISBLANK(systemInstallationRecord))}">
+            <div class="section">
+                <div class="section-title">System Installation Information</div>
+                <div class="two-column">
+                    <div class="column">
+                        <div class="field-row">
+                            <div class="field-label">Record ID:</div>
+                            <div class="field-value">{!systemInstallationRecord.Id}</div>
+                        </div>
+                        <div class="field-row">
+                            <div class="field-label">Serial Number:</div>
+                            <div class="field-value">{!systemInstallationRecord.Serial_Number__c}</div>
+                        </div>
+                    </div>
+                    <div class="column">
+                        <div class="field-row">
+                            <div class="field-label">Status:</div>
+                            <div class="field-value">
+                                <span class="status-badge {!IF(systemInstallationRecord.Status__c == 'Completed', 'status-completed', 
+                                                        IF(systemInstallationRecord.Status__c == 'Draft', 'status-draft', 'status-exempt'))}">
+                                    {!systemInstallationRecord.Status__c}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </apex:outputPanel>
+
+        <!-- Dynamic Form Sections -->
+        <apex:outputPanel rendered="{!hasFormSections}">
+        <apex:repeat value="{!formSections}" var="section">
+            <div class="section">
+                <apex:outputPanel rendered="{!NOT(ISBLANK(section.sectionName)) && section.sectionName != 'null'}">
+                    <div class="section-title">Screen {!section.screenNo}: {!section.sectionName}</div>
+                </apex:outputPanel>
+                
+                <!-- Field Information -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isDisplay}">
+                    <div class="field-row">
+                        <div style="font-weight: bold; font-size: 11pt; color: #003366;">
+                            {!section.fieldInfo.label1}
+                        </div>
+                    </div>
+                </apex:outputPanel>
+                
+                <!-- Text Fields -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isTextField || section.fieldInfo.isTextarea}">
+                    <div class="field-row">
+                        <div class="field-label">{!section.fieldInfo.label1}:</div>
+                        <div class="field-value">{!section.fieldInfo.value1}</div>
+                    </div>
+                    <apex:outputPanel rendered="{!NOT(ISBLANK(section.fieldInfo.label2))}">
+                        <div class="field-row">
+                            <div class="field-label">{!section.fieldInfo.label2}:</div>
+                            <div class="field-value">{!section.fieldInfo.value2}</div>
+                        </div>
+                    </apex:outputPanel>
+                </apex:outputPanel>
+                
+                <!-- Checkbox Fields -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isCheckbox}">
+                    <div class="checkbox-section">
+                        <div class="checkbox-item">
+                            <apex:outputText value="☑" rendered="{!section.fieldInfo.value1}" />
+                            <apex:outputText value="☐" rendered="{!NOT(section.fieldInfo.value1)}" />
+                            <span style="margin-left: 5px;">{!section.fieldInfo.label1}</span>
+                        </div>
+                    </div>
+                </apex:outputPanel>
+                
+                <!-- Picklist/ComboBox Fields -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isPickList || section.fieldInfo.isComboBox}">
+                    <div class="field-row">
+                        <div class="field-label">{!section.fieldInfo.label1}:</div>
+                        <div class="field-value">{!section.fieldInfo.value1}</div>
+                    </div>
+                </apex:outputPanel>
+                
+                <!-- File Upload Information -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isUpload}">
+                    <div class="field-row">
+                        <div class="field-label">{!section.fieldInfo.label1}:</div>
+                        <div class="field-value">
+                            <apex:outputText value="File(s) uploaded" rendered="{!section.fieldInfo.isFileAlreadyUploded}" styleClass="attachment-info" />
+                            <apex:outputText value="No files uploaded" rendered="{!NOT(section.fieldInfo.isFileAlreadyUploded)}" styleClass="attachment-info" />
+                        </div>
+                    </div>
+                </apex:outputPanel>
+                
+                <!-- Signature Pad Information -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isSignaturePad}">
+                    <div class="signature-section">
+                        <div class="field-label">{!section.fieldInfo.label1}:</div>
+                        <div class="signature-line"></div>
+                        <div style="font-size: 8pt; margin-top: 5px;">Signature</div>
+                        <div class="date-line"></div>
+                        <div style="font-size: 8pt; margin-top: 5px; margin-left: 20px;">Date</div>
+                    </div>
+                </apex:outputPanel>
+                
+                <!-- Table Header -->
+                <apex:outputPanel rendered="{!section.fieldInfo.isTableHeader}">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>{!section.fieldInfo.label1}</th>
+                                <apex:outputPanel rendered="{!NOT(ISBLANK(section.fieldInfo.label2))}">
+                                    <th>{!section.fieldInfo.label2}</th>
+                                </apex:outputPanel>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Child rows would be populated here -->
+                        </tbody>
+                    </table>
+                </apex:outputPanel>
+                
+                <!-- Child Sections -->
+                <apex:outputPanel rendered="{!section.children.size > 0}">
+                    <apex:repeat value="{!section.children}" var="childSection">
+                        <div style="margin-left: 20px;">
+                            <!-- Render child sections recursively -->
+                            <apex:outputPanel rendered="{!childSection.fieldInfo.isCheckbox}">
+                                <div class="checkbox-item">
+                                    <apex:outputText value="☑" rendered="{!childSection.fieldInfo.value1}" />
+                                    <apex:outputText value="☐" rendered="{!NOT(childSection.fieldInfo.value1)}" />
+                                    <span style="margin-left: 5px;">{!childSection.fieldInfo.label1}</span>
+                                </div>
+                            </apex:outputPanel>
+                            
+                            <apex:outputPanel rendered="{!childSection.fieldInfo.isTextField || childSection.fieldInfo.isTextarea}">
+                                <div class="field-row">
+                                    <div class="field-label">{!childSection.fieldInfo.label1}:</div>
+                                    <div class="field-value">{!childSection.fieldInfo.value1}</div>
+                                </div>
+                            </apex:outputPanel>
+                        </div>
+                    </apex:repeat>
+                </apex:outputPanel>
+            </div>
+        </apex:repeat>
+        </apex:outputPanel>
+        
+        <!-- Footer with generation info -->
+        <div style="margin-top: 30px; text-align: center; font-size: 8pt; color: #666; border-top: 1px solid #ccc; padding-top: 10px;">
+            Generated on {!currentDateTime}
+        </div>
+    </body>
+    </html>
+</apex:page>
