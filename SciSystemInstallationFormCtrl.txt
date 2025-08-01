@@ -1,0 +1,665 @@
+public without sharing class SciSystemInstallationFormCtrl {
+	
+	public class SciSystemInstallationFormException extends Exception {}
+	public static final String MERGENAMEWITHCOUNT = '_&_';
+	public static final String SOBJECTNAME = 'System_Installation__c';
+	public static String SELECTCONFIGTYPE = 'Select Configuration (ProductType)';
+	public static final Map<String, Map<String, String>> PRODUCTCODESMAP = new Map<String, Map<String, String>>{ 'mJoule' => new Map<String, String>{ 'BBL.HEROIC' => 'BBL Heroic', 'LASERHEAD.MOXI1927' => 'Moxi 1927nm', 'LASERHEAD.1064.1' => 'NDYAG 1064nm' }, 'Joule X (New System)' => new Map<String, String>{ 'BBL.HEROIC' => 'BBL HEROic', 'LASERHEAD.2940' => 'ErYAG 2940nm', 'LASERHEAD.1064.1' => 'NdYAG 1064nm', 'LASERHEAD.1470' => 'Helo/Diva 1470nm', 'JOULEX.DOM.BNDL.TRIBID' => 'Tribrid 2940nm / 1470nm / 1927nm' } };
+	public static final String systemInstallationStatus = 'Exempt';
+	public static Set<String> TYPEOF_ORDER = new Set<String>{'System Sales', 'Demo Sales'};
+
+	@AuraEnabled(cacheable=false)
+	public static SciSystemInstallationFormHelper.SystemInstallationSettingResponse onFormSubmit(String opportunityId,String systemInstallationRecordId, String type, String formDataStr) {
+		SciSystemInstallationFormHelper.SystemInstallationSettingResponse res = new SciSystemInstallationFormHelper.SystemInstallationSettingResponse();
+		String sObjectId=null;
+		try {
+			Logger.info('Started',sObjectId).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+			Opportunity opp = new Opportunity();
+			System_Installation__c existingSystemInstallation = new System_Installation__c();
+			System_Installation__c recordToUpdate = new System_Installation__c();
+			Set<String> deleteAttarchmentsSet = new Set<String>();
+			List<Map<String, String>> fileUploadDataList = new List<Map<String, String>>();
+			String installation_Certification_2_3Value = null;
+			System_Configuration__c SystemConfiguration;
+			String opportunityRecordType = 'mJoule';
+			List<ContentDocumentLink> contentDocumentLinkList = new List<ContentDocumentLink>();
+			List<ContentVersion> contentVersionsList = new List<ContentVersion>();
+			Set<Id> contentDocumentIdsSet = new Set<Id>();
+			Map<String, String> contentVersionDocumentIdSOQL = new Map<String, String>();
+			Map<String, List<String>> contentVersionDocumentIdFileSOQLMap = new Map<String, List<String>>();
+			List<Opportunity> oppList = [SELECT Id, Product_Interest__c, OE_Serial_Assigned__c, Type_of_Order__c FROM Opportunity WHERE Id = :opportunityId LIMIT 1];
+			if (oppList.isEmpty()) {
+				throw new SciSystemInstallationFormException('Opportunity is invalid.');
+			} else {
+				opp = oppList[0];
+				sObjectId = opp.Id;
+				if (opp.Type_of_Order__c == 'Upgrade') {
+					opportunityRecordType = 'Upgrade';
+				}
+				if (SciSystemInstallationFormCtrl.TYPEOF_ORDER.contains(opp.Type_of_Order__c) && String.isNotBlank(opp.Product_Interest__c)) {
+					opportunityRecordType = opp.Product_Interest__c.trim();
+				}
+				if(String.isNotBlank(systemInstallationRecordId)){
+					List<System_Installation__c> existingSystemInstallationList = [SELECT Id, Serial_Number__c FROM System_Installation__c WHERE Id=:systemInstallationRecordId LIMIT 1];
+					if (!existingSystemInstallationList.isEmpty()) {
+						existingSystemInstallation = existingSystemInstallationList[0];
+						sObjectId = existingSystemInstallation.Id;
+					}
+				}
+				if (String.isNotBlank(opp.OE_Serial_Assigned__c)) {
+					List<System_Configuration__c> scSOQLList = [SELECT Id, Name FROM System_Configuration__c WHERE Name = :opp.OE_Serial_Assigned__c];
+					if (!scSOQLList.isEmpty()) {
+						SystemConfiguration = scSOQLList[0];
+					}
+				}
+			}
+
+			Map<String, Object> payloadMap = (Map<String, Object>) JSON.deserializeUntyped(formDataStr);
+			if (payloadMap != null && !payloadMap.isEmpty()) {
+				Map<String, Schema.SObjectField> systemInstallationfieldMap = System_Installation__c.SObjectType.getDescribe().fields.getMap();
+				if (existingSystemInstallation.Id != null) {
+					// Update
+					recordToUpdate.Id = existingSystemInstallation.Id;
+				} else {
+					// Create
+					List<RecordType> recordTypeSOQLList = [SELECT Id, DeveloperName, Name FROM RecordType WHERE SobjectType = 'System_Installation__c' AND Name = :opportunityRecordType LIMIT 1];
+					recordToUpdate.Opportunity__c = opp.Id;
+					recordToUpdate.Type_of_Order__c = opp.Type_of_Order__c;
+					if (String.isBlank(existingSystemInstallation.Serial_Number__c)) {
+						if(SystemConfiguration!=null && SystemConfiguration.Id!=null){
+							recordToUpdate.Serial_Number__c = SystemConfiguration.Id;
+						}
+					}
+					if (!recordTypeSOQLList.isEmpty()) {
+						recordToUpdate.RecordTypeId = recordTypeSOQLList[0].Id;
+					}
+				}
+				recordToUpdate.IsActive__c = true;
+				recordToUpdate.Installer__c = UserInfo.getUserId();
+
+
+				for (String payloadId : payloadMap.keySet()) {
+					Map<String, Object> payload = (Map<String, Object>) payloadMap.get(payloadId);
+					if(payload.containsKey('type') && payload.get('type') == 'file'){
+						if(payload.get('value1') instanceof List<Object>){
+							List<Object> filesList = (List<Object>) payload.get('value1');
+							String name1 = (String) payload.get('name1');
+							String label = (String) payload.get('label');
+							if(String.isBlank(label)){
+								label = payloadId;
+							}
+							Integer filesCount=1;
+							for(Object obj : filesList){
+								Map<String, Object> fileMap = (Map<String, Object>) obj;
+								String base64 = (String) fileMap.get('base64');
+								String fileExtenction = (String) fileMap.get('fileType');
+								String pathOnClient = payloadId +SciSystemInstallationFormCtrl.MERGENAMEWITHCOUNT+String.valueOf(filesCount)+ '.' + fileExtenction;
+								fileUploadDataList.add(new Map<String, String>{ 'uniqueId' => payloadId, 'name' => name1, 'label'=>label, 'pathOnClient' => pathOnClient, 'versionData' => base64 });
+								filesCount++;
+							}
+						}
+					}else if (payload.get('type') == 'SignaturePad') {
+						String name1 = (String) payload.get('name1');
+						String value1 = (String) payload.get('value1');
+						String fileType = (String) payload.get('type');
+						String fileExtenction = (String) payload.get('extenction');
+						String label = (String) payload.get('label');
+						if (String.isNotBlank(value1)) {
+							String extenction1 = 'png';
+							if(String.isBlank(label)){
+								label = payloadId;
+							}
+							String pathOnClient = payloadId + '.' + extenction1;
+							fileUploadDataList.add(new Map<String, String>{ 'uniqueId' => payloadId, 'name' => name1, 'label'=>label, 'pathOnClient' => pathOnClient, 'versionData' => value1 });
+						}
+					} else {
+						if (payload.containsKey('name1') && payload.containsKey('value1')) {
+							String name = (String) payload.get('name1');
+							Object value = payload.get('value1');
+							if(name=='Installation_Certification_2_3__c'){
+								installation_Certification_2_3Value = String.valueOf(value);
+							}
+							if (String.isNotBlank(name) && systemInstallationfieldMap.containsKey(name)) {
+								Schema.DescribeFieldResult fieldDescribe = systemInstallationfieldMap.get(name).getDescribe();
+
+								if (value != null && String.valueOf(value).trim() != '') {
+									Schema.DisplayType fieldType = fieldDescribe.getType();
+
+									try {
+										Object finalValue;
+
+										// Handle based on field type
+										switch on fieldType {
+											when DATE {
+												if (value instanceof Date) {
+													finalValue = value;
+												} else {
+													finalValue = Date.valueOf(String.valueOf(value));
+												}
+											}
+											when DATETIME {
+												if (value instanceof DateTime) {
+													finalValue = value;
+												} else {
+													finalValue = DateTime.valueOf(String.valueOf(value));
+												}
+											}
+											when BOOLEAN {
+												if (value instanceof Boolean) {
+													finalValue = value;
+												} else {
+													finalValue = Boolean.valueOf(String.valueOf(value));
+												}
+											}
+											when DOUBLE {
+												if (value instanceof Double) {
+													finalValue = value;
+												} else {
+													finalValue = Double.valueOf(String.valueOf(value));
+												}
+											}
+											when STRING, TEXTAREA, PICKLIST {
+												finalValue = String.valueOf(value);
+											}
+											when else {
+												finalValue = value; // Default: keep raw value
+											}
+										}
+
+										// Assign only if finalValue successfully converted
+										if (finalValue != null) {
+											recordToUpdate.put(name, finalValue);
+										}
+									} catch (Exception ex) {
+										Logger.debug('Failed to assign field: ' + name + ', expected type: ' + fieldType + ', input value: ' + value + ', error: ' + ex.getMessage()).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+									}
+								}
+							}
+						}
+						if (payload.containsKey('name2') && payload.containsKey('value2')) {
+							String name = (String) payload.get('name2');
+							Object value = payload.get('value2');
+
+							if (String.isNotBlank(name) && systemInstallationfieldMap.containsKey(name)) {
+								Schema.DescribeFieldResult fieldDescribe = systemInstallationfieldMap.get(name).getDescribe();
+
+								if (value != null && String.valueOf(value).trim() != '') {
+									Schema.DisplayType fieldType = fieldDescribe.getType();
+
+									try {
+										Object finalValue;
+
+										// Handle based on field type
+										switch on fieldType {
+											when DATE {
+												if (value instanceof Date) {
+													finalValue = value;
+												} else {
+													finalValue = Date.valueOf(String.valueOf(value));
+												}
+											}
+											when DATETIME {
+												if (value instanceof DateTime) {
+													finalValue = value;
+												} else {
+													finalValue = DateTime.valueOf(String.valueOf(value));
+												}
+											}
+											when BOOLEAN {
+												if (value instanceof Boolean) {
+													finalValue = value;
+												} else {
+													finalValue = Boolean.valueOf(String.valueOf(value));
+												}
+											}
+											when DOUBLE {
+												if (value instanceof Double) {
+													finalValue = value;
+												} else {
+													finalValue = Double.valueOf(String.valueOf(value));
+												}
+											}
+											when STRING, TEXTAREA, PICKLIST {
+												finalValue = String.valueOf(value);
+											}
+											when else {
+												finalValue = value; // Default: keep raw value
+											}
+										}
+
+										// Assign only if finalValue successfully converted
+										if (finalValue != null) {
+											recordToUpdate.put(name, finalValue);
+										}
+									} catch (Exception ex) {
+										Logger.debug('Failed to assign field: ' + name + ', expected type: ' + fieldType + ', input value: ' + value + ', error: ' + ex.getMessage()).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+									}
+								}
+							}
+						}
+					}
+				}
+
+				if (type == 'Draft') {
+					recordToUpdate.Status__c = 'Draft';
+				} else if (type == 'Completed') {
+					recordToUpdate.Status__c = (installation_Certification_2_3Value == 'Yes') ? 'Completed' : SciSystemInstallationFormCtrl.systemInstallationStatus;
+				} else {
+					recordToUpdate.Status__c = '';
+				}
+				
+			}
+			
+			if(existingSystemInstallation!=null && existingSystemInstallation.Id!=null){
+				List<ContentDocumentLink> contentDocumentLinkSOQLList = [SELECT Id, ContentDocumentId, LinkedEntityId, ShareType, Visibility FROM ContentDocumentLink WHERE LinkedEntityId = :existingSystemInstallation.Id];
+				if (!contentDocumentLinkSOQLList.isEmpty()) {
+					for (ContentDocumentLink cdl : contentDocumentLinkSOQLList) {
+						contentDocumentIdsSet.add(cdl.ContentDocumentId);
+					}
+				}
+			}
+			if (!contentDocumentIdsSet.isEmpty()) {
+				List<ContentVersion> contentVersionSOQLList = [SELECT Id, PathOnClient, ContentDocumentId FROM ContentVersion WHERE IsLatest = TRUE AND ContentDocumentId IN :contentDocumentIdsSet];
+				if (!contentVersionSOQLList.isEmpty()) {
+					for (ContentVersion cv : contentVersionSOQLList) {
+						if(String.isNotBlank(cv.pathOnClient) && cv.pathOnClient.contains(SciSystemInstallationFormCtrl.MERGENAMEWITHCOUNT)){
+							String[] parts = cv.pathOnClient.split(SciSystemInstallationFormCtrl.MERGENAMEWITHCOUNT);
+							if(contentVersionDocumentIdFileSOQLMap.containsKey(parts[0])){
+								contentVersionDocumentIdFileSOQLMap.get(parts[0]).add(cv.contentdocumentId);
+							} else {
+								contentVersionDocumentIdFileSOQLMap.put(parts[0], new List<String>{cv.contentdocumentId});
+							}
+						}else{
+							List<String> fileInfoList = cv.PathOnClient.split('\\.');
+							contentVersionDocumentIdFileSOQLMap.put(fileInfoList[0], new List<String>{cv.contentdocumentId});
+						}
+					}
+				}
+			}
+			if (!fileUploadDataList.isEmpty()) {
+				for (Map<String, String> file : fileUploadDataList) {
+					String mtRecordId = file.get('uniqueId');
+					String base64String = file.get('versionData');
+					String pathOnClient = file.get('pathOnClient');
+					String name = file.get('name');
+					String label = file.get('label');
+					ContentVersion contentVersion = new ContentVersion();
+					contentVersion.Title = label;
+					contentVersion.PathOnClient = pathOnClient;
+					contentVersion.VersionData = EncodingUtil.base64Decode(base64String);
+					contentVersionsList.add(contentVersion);
+					if (contentVersionDocumentIdFileSOQLMap.containsKey(mtRecordId)) {
+						for (List<String> docList : contentVersionDocumentIdFileSOQLMap.values()) {
+							deleteAttarchmentsSet.addAll(docList);
+						}
+					}
+				}
+			}
+			if (recordToUpdate.getPopulatedFieldsAsMap().size() > 1) {
+				upsert recordToUpdate;
+				sObjectId = recordToUpdate.Id;
+				res.status = 'success';
+				res.systemInstallationRecord = recordToUpdate;
+			} else {
+				res.status = 'failed';
+				res.message = 'No fields to update.';
+			}
+			if(!deleteAttarchmentsSet.isEmpty()){
+				List<ContentDocument> contentDocumentDeleteList = new List<ContentDocument>();
+				for(String contentDocumentId:deleteAttarchmentsSet){
+					contentDocumentDeleteList.add(new ContentDocument(Id=contentDocumentId));
+				}
+				delete contentDocumentDeleteList;
+			}
+			if (!contentVersionsList.isEmpty()) {
+				insert contentVersionsList;
+				Set<Id> insertedIds = new Set<Id>();
+				for (ContentVersion cv : contentVersionsList) {
+					insertedIds.add(cv.Id);
+				}
+				List<ContentVersion> contentVersionSOQLList = [SELECT Id, PathOnClient, ContentDocumentId FROM ContentVersion WHERE Id IN :insertedIds];
+				for (ContentVersion cv : contentVersionSOQLList) {
+					ContentDocumentLink cdl = new ContentDocumentLink();
+					cdl.ContentDocumentId = cv.ContentDocumentId;
+					cdl.LinkedEntityId = recordToUpdate.Id;
+					cdl.ShareType = 'V';
+					contentDocumentLinkList.add(cdl);
+				}
+			}
+			if (!contentDocumentLinkList.isEmpty()) {
+				insert contentDocumentLinkList;
+			}
+		} catch (Exception e) {
+			res.status = 'failed';
+			res.message = e.getMessage();
+			res.error = new SciSystemInstallationFormHelper.ExceptionDetails(e);
+			Logger.error('Error',sObjectId).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+			logger.error('Error', e).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+        } finally {
+			logger.savelog();
+		}
+		return res;
+	}
+
+	@AuraEnabled(cacheable=false)
+	public static SciSystemInstallationFormHelper.SystemInstallationSettingResponse getSystemInstallationInformation(String opportunityId){
+
+        SciSystemInstallationFormHelper.SystemInstallationSettingResponse res = new SciSystemInstallationFormHelper.SystemInstallationSettingResponse();
+        String sObjectId;
+
+        try {
+            Logger.info('Started').addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+
+            // Validation's
+            if (String.isBlank(opportunityId)) {
+				throw new SciSystemInstallationFormException('Opportunity Id Required.');
+			}
+            List<Opportunity> oppList = [
+                SELECT Id, Product_Interest__c, Type_of_Order__c, RecordType.Name 
+                FROM Opportunity 
+                WHERE Id = :opportunityId LIMIT 1
+            ];
+			if (oppList.isEmpty()) {
+				throw new SciSystemInstallationFormException('Opportunity is invalid.');
+			}
+
+            // Collection Variables.
+            Opportunity opp = oppList[0];
+            String opportunityRecordType = 'mJoule';
+            Id currentUserId = UserInfo.getUserId();
+            sObjectId = opp.Id;
+			res.data = new List<SciSystemInstallationFormHelper.SectionWrapper>();
+			String oppId = opp.Id;
+			Boolean isSystemConfigurationExist = false;
+            Set<String> sObjectFieldsMTSet = new Set<String>();
+            List<String> recordTypeFilter = new List<String>();
+			List<SciSystemInstallationFormHelper.SectionWrapper> roots = new List<SciSystemInstallationFormHelper.SectionWrapper>();
+			Set<String> existingconfiguredProductCodeSet = new Set<String>();
+			Map<String, SciSystemInstallationFormHelper.SectionWrapper> sectionMap = new Map<String, SciSystemInstallationFormHelper.SectionWrapper>();
+			Map<String, String> configuredProductCodeMapping = new Map<String, String>();
+			Map<String, Map<String, Object>> sObjectFieldsSOQLMap = new Map<String, Map<String, Object>>();
+			Map<String, List<ContentVersion>> existingContentVersionsMap = new Map<String, List<ContentVersion>>();
+
+            if (opp.Type_of_Order__c == 'Upgrade') {
+                opportunityRecordType = 'Upgrade';
+            } else if (SciSystemInstallationFormCtrl.TYPEOF_ORDER.contains(opp.Type_of_Order__c) && String.isNotBlank(opp.Product_Interest__c)) {
+                opportunityRecordType = opp.Product_Interest__c.trim();
+                recordTypeFilter.add(opportunityRecordType);
+                recordTypeFilter.add(null);
+            }
+            if (recordTypeFilter.isEmpty() && String.isNotBlank(opportunityRecordType)) {
+                recordTypeFilter.add(opportunityRecordType);
+            }
+            if (SciSystemInstallationFormCtrl.PRODUCTCODESMAP.containsKey(opp.Product_Interest__c)) {
+				configuredProductCodeMapping = SciSystemInstallationFormCtrl.PRODUCTCODESMAP.get(opp.Product_Interest__c);
+			}
+			if (String.isNotBlank(opp.Product_Interest__c)) {
+				SciSystemInstallationFormCtrl.SELECTCONFIGTYPE = SciSystemInstallationFormCtrl.SELECTCONFIGTYPE.replace('ProductType', opp.Product_Interest__c);
+			}
+
+            User currentUser = [
+                SELECT FirstName, LastName, Title, Email 
+                FROM User 
+                WHERE Id = :currentUserId
+            ];
+
+			List<OpportunityLineItem> oppLineItemsSOQLList = [
+                SELECT Id, Name, Product2.Name, Product2.ProductCode, Product2.IsActive 
+                FROM OpportunityLineItem 
+                WHERE OpportunityId = :opportunityId
+            ];
+
+            // Query all records (headers + non-headers)
+            List<System_Installation_Setting__mdt> allSettings = [
+                SELECT Id, DeveloperName, Record_Type__c, Configuration_Type__c, Field_Label__c, Field_API_Name__c,
+                    Field_2_Label__c, Field_2_API_Name__c, Field_Type__c, Field_Line_Label__c, Same_Section__c,
+                    Dependent_Section__c, SizeClass__c, Is_Uploadable__c, Error_Message__c, Disabled__c, isGroup__c,
+                    Is_Table_Header__c, Required__c, Screen_Order__c, Screen_No__c, Active__c, Section__c,
+                    Parent_Section__c, Show_Serial__c, Document__c, POC__c, Is_Header__c,Effective_Date__c
+                FROM System_Installation_Setting__mdt
+                WHERE Record_Type__c IN :recordTypeFilter AND Active__c = TRUE
+                ORDER BY Screen_No__c ASC, Screen_Order__c ASC, Parent_Section__c ASC
+            ];
+
+			// Check for existing Product Codes
+            if (!oppLineItemsSOQLList.isEmpty()) {
+				for (OpportunityLineItem opplineItem : oppLineItemsSOQLList) {
+					if (opplineItem.Product2Id != null && String.isNotBlank(opplineItem.Product2.ProductCode) && configuredProductCodeMapping.containsKey(opplineItem.Product2.ProductCode)) {
+						existingconfiguredProductCodeSet.add(opplineItem.Product2.ProductCode);
+					}
+				}
+			}
+
+            // Use Iterator to safely remove while iterating
+            for (Integer i = allSettings.size() - 1; i >= 0; i--) {
+                System_Installation_Setting__mdt sis = allSettings[i];
+                if (sis.Is_Header__c == true) {
+                    res.headerdata = new SciSystemInstallationFormHelper.HeaderData(sis.Field_Label__c, sis.Field_API_Name__c, sis.Document__c, sis.POC__c, sis.Effective_Date__c);
+                    allSettings.remove(i); // Remove header from original list
+                }else {
+                    if (String.isNotBlank(sis.Field_API_Name__c)) {
+					    sObjectFieldsMTSet.add(sis.Field_API_Name__c);
+                    }
+                    if (String.isNotBlank(sis.Field_2_API_Name__c)) {
+                        sObjectFieldsMTSet.add(sis.Field_2_API_Name__c);
+                    }
+				}
+            }
+
+			SciSystemInstallationFormHelper.FieldDescriptionWrap getFieldDescriptionMap = SciSystemInstallationFormHelper.getFieldDescriptionMap(sObjectFieldsMTSet);
+			if(!getFieldDescriptionMap.groupFieldsBySObject.isEmpty()){
+
+				for (String objectName : getFieldDescriptionMap.groupFieldsBySObject.keySet()) {
+					Set<String> fieldSet = getFieldDescriptionMap.groupFieldsBySObject.get(objectName);
+					if (fieldSet == null || fieldSet.isEmpty()) {
+						continue;
+					}
+		
+					fieldSet.add('Id');
+					fieldSet.add('Name');
+					fieldSet.add('RecordType.Name');
+		
+					String whereClause;
+					if (objectName == 'Opportunity') {
+						whereClause = 'Id = :oppId';
+					} else if (objectName == 'System_Installation__c') {
+						String STATUS = SciSystemInstallationFormCtrl.systemInstallationStatus;
+						fieldSet.add('Status__c');
+						whereClause = 'Opportunity__c = :oppId AND IsActive__c=true AND RecordType.Name =:recordTypeFilter AND Status__c != :STATUS ORDER BY CreatedDate DESC LIMIT 1';
+					} else {
+						// Skip unsupported objects
+						continue;
+					}
+					String fieldsToQuery = String.join(new List<String>(fieldSet), ', ');
+		
+					String query = 'SELECT ' + fieldsToQuery + ' FROM ' + objectName + ' WHERE ' + whereClause;
+					List<SObject> records = Database.query(query);
+					if(!records.isEmpty()){
+						sObjectFieldsSOQLMap.put(objectName, records[0].getPopulatedFieldsAsMap());
+						if(objectName == 'System_Installation__c'){
+							res.systemInstallationRecord = (System_Installation__c)records[0];
+							sObjectId = records[0].Id;
+						}
+					}
+				}
+			}
+			if (res.systemInstallationRecord != null) {
+				Set<String> contentDocumentIdsSet = new Set<String>();
+				List<ContentDocumentLink> cdSOQLList = [SELECT Id, contentdocumentId FROM ContentDocumentLink WHERE LinkedEntityId = :res.systemInstallationRecord.Id];
+				if (!cdSOQLList.isEmpty()) {
+					for (ContentDocumentLink cdLink : cdSOQLList) {
+						contentDocumentIdsSet.add(cdLink.contentdocumentId);
+					}
+				}
+				if (!contentDocumentIdsSet.isEmpty()) {
+					List<ContentVersion> cvList = [SELECT Id, ContentDocumentId, PathOnClient, Title, FileExtension, CreatedDate FROM ContentVersion WHERE ContentDocumentId IN :contentDocumentIdsSet AND IsLatest = TRUE];
+					
+					if (!cvList.isEmpty()) {
+						for (ContentVersion cv : cvList) {
+							if(String.isNotBlank( cv.PathOnClient)){
+								if(cv.PathOnClient.contains(SciSystemInstallationFormCtrl.MERGENAMEWITHCOUNT)){
+									String[] parts = cv.pathOnClient.split(SciSystemInstallationFormCtrl.MERGENAMEWITHCOUNT);
+									if(existingContentVersionsMap.containsKey(parts[0])){
+										existingContentVersionsMap.get(parts[0]).add(cv);
+									} else {
+										existingContentVersionsMap.put(parts[0], new List<ContentVersion>{cv});
+									}
+								}else{
+									List<String> parts = cv.PathOnClient.split('\\.');
+									existingContentVersionsMap.put(parts[0], new List<ContentVersion>{cv});
+								}
+							}
+						}
+					}
+				}
+			}
+			//Build all wrappers and determine map keys with Parent and child
+			for (System_Installation_Setting__mdt sis : allSettings) {
+				if(!isSystemConfigurationExist && sis.DeveloperName == 'Select_Configuration_record_type'){
+					SciSystemInstallationFormHelper.SectionWrapper psw = new SciSystemInstallationFormHelper.SectionWrapper();
+					psw.sectionName = SELECTCONFIGTYPE;
+					psw.screenNo = Integer.valueOf(sis.Screen_No__c);
+					psw.fieldInfo.label1 = SELECTCONFIGTYPE;
+					psw.fieldInfo.type = 'display';
+					psw.fieldInfo.isDisplay = true;
+					psw.fieldInfo.developerName = 'Select Configuration Type';
+					psw.fieldInfo.uniqueId = 'Select_Configuration_record_type';
+					psw.isSerialNoVisible = true;
+					for (String productCode : configuredProductCodeMapping.keySet()) {
+						Boolean isProductCodeExist = existingconfiguredProductCodeSet.contains(productCode);
+						SciSystemInstallationFormHelper.SectionWrapper pswc = new SciSystemInstallationFormHelper.SectionWrapper();
+						pswc.sectionName = configuredProductCodeMapping.get(productCode);
+						pswc.fieldInfo.label1 = configuredProductCodeMapping.get(productCode);
+						pswc.fieldInfo.name1 = configuredProductCodeMapping.get(productCode);
+						pswc.fieldInfo.uniqueId = configuredProductCodeMapping.get(productCode);
+						pswc.fieldInfo.sameSection = false;
+						pswc.fieldInfo.type = 'checkbox';
+						pswc.fieldInfo.isDisplay = false;
+						psw.fieldInfo.developerName = 'Select Configuration Type';
+						pswc.fieldInfo.isCheckbox = true;
+						psw.fieldInfo.uniqueId = sis.Id;
+						pswc.fieldInfo.value1 = isProductCodeExist;
+						pswc.fieldInfo.isDisabled = true;
+						pswc.isSerialNoVisible = false;
+						psw.children.add(pswc);
+					}
+					if (!psw.children.isEmpty()) {
+						roots.add(psw);
+					}
+					continue;
+				}
+				SciSystemInstallationFormHelper.SectionWrapper section = new SciSystemInstallationFormHelper.SectionWrapper();
+				SciSystemInstallationFormHelper.FieldWrapper fieldInfo = new SciSystemInstallationFormHelper.FieldWrapper();
+				String parentKey = sis.Parent_Section__c;
+				String key = String.isNotBlank(sis.Section__c) ? sis.Section__c : sis.Id;
+				fieldInfo.isFileAlreadyUploded = false;
+				if(String.isNotBlank(sis.Field_Label__c)){
+					fieldInfo.label1 = SciSystemInstallationFormHelper.getLabel(sis.Field_Label__c);
+					if(fieldInfo.label1==null){
+						fieldInfo.label1 = sis.Field_Label__c;
+					}
+				}
+				if(String.isNotBlank(sis.Field_2_Label__c)){
+					fieldInfo.label2 = SciSystemInstallationFormHelper.getLabel(sis.Field_2_Label__c);
+					if(fieldInfo.label2==null){
+						fieldInfo.label2 = sis.Field_2_Label__c;
+					}
+				}
+				if(String.isNotBlank(sis.Field_Line_Label__c)){
+					fieldInfo.fieldLineLabel = SciSystemInstallationFormHelper.getLabel(sis.Field_Line_Label__c);
+					if(fieldInfo.fieldLineLabel==null){
+						fieldInfo.fieldLineLabel = sis.Field_Line_Label__c;
+					}
+				}
+				if (existingContentVersionsMap.containsKey(sis.Id)) {
+					fieldInfo.isFileAlreadyUploded = true;
+				}
+				if(sis.DeveloperName=='SCISI_Installer_First_Name'){
+					fieldInfo.value1 = currentUser.FirstName;
+				}
+				if(sis.DeveloperName=='SCISI_Installer_Last_Name'){
+					fieldInfo.value1 = currentUser.LastName;
+				}
+				if(sis.DeveloperName=='SCISI_Installer_Email'){
+					fieldInfo.value1 = currentUser.Email;
+				}
+				if(sis.DeveloperName=='SCISI_Installer_Title'){
+					fieldInfo.value1 = currentUser.Title;
+				}
+				if(String.isNotBlank(sis.Field_API_Name__c) && getFieldDescriptionMap.getFieldDescriptionMap.containsKey(sis.Field_API_Name__c)){
+					SciSystemInstallationFormHelper.FieldInfo fieldDescription = getFieldDescriptionMap.getFieldDescriptionMap.get(sis.Field_API_Name__c);
+					List<String> parts = sis.Field_API_Name__c.split('\\.');
+					String sObjectName = parts[0];
+					if(sObjectFieldsSOQLMap.containsKey(sObjectName)){
+						Map<String, Object> sObjectFieldValuesSOQLMap = sObjectFieldsSOQLMap.get(sObjectName);
+						String fieldName = parts[parts.size()-1];
+						if(sObjectFieldValuesSOQLMap.containsKey(fieldName)){
+							fieldInfo.value1 = sObjectFieldValuesSOQLMap.get(fieldName);
+						}
+					}
+					fieldInfo.name1 = fieldDescription.name;
+					fieldInfo.picklistValues1 = fieldDescription.picklistValues;
+					fieldInfo.name1Size = fieldDescription.length;
+				}
+				if(String.isNotBlank(sis.Field_2_API_Name__c) && getFieldDescriptionMap.getFieldDescriptionMap.containsKey(sis.Field_2_API_Name__c)){
+					SciSystemInstallationFormHelper.FieldInfo fieldDescription = getFieldDescriptionMap.getFieldDescriptionMap.get(sis.Field_2_API_Name__c);
+					List<String> parts = sis.Field_2_API_Name__c.split('\\.');
+					String sObjectName = parts[0];
+					if(sObjectFieldsSOQLMap.containsKey(sObjectName)){
+						Map<String, Object> sObjectFieldValuesSOQLMap = sObjectFieldsSOQLMap.get(sObjectName);
+						String fieldName = parts[parts.size()-1];
+						if(sObjectFieldValuesSOQLMap.containsKey(fieldName)){
+							fieldInfo.value2 = sObjectFieldValuesSOQLMap.get(fieldName);
+						}
+					}
+					fieldInfo.name2 = fieldDescription.name;
+					fieldInfo.picklistValues2 = fieldDescription.picklistValues;
+					fieldInfo.name2Size = fieldDescription.length;
+				}
+				fieldInfo.uniqueId = sis.Id;
+				fieldInfo.section = sis.Section__c;
+				fieldInfo.childSection = sis.Parent_Section__c;
+				fieldInfo.screenOrder = sis.Screen_Order__c;
+				fieldInfo.sameSection = sis.Same_Section__c;
+				fieldInfo.developerName = sis.DeveloperName;
+				fieldInfo.dependentSection = sis.Dependent_Section__c;
+				fieldInfo.sizeClass = sis.SizeClass__c;
+				fieldInfo.isRequired = sis.Required__c;
+				fieldInfo.isDisabled = sis.Disabled__c;
+				fieldInfo.isGroup = sis.isGroup__c;
+				fieldInfo.configurationType = (String.isNotBlank(sis.Configuration_Type__c)) ? sis.Configuration_Type__c : '';
+				fieldInfo.isTextField = (sis.Field_Type__c == 'text');
+				fieldInfo.isTextarea = (sis.Field_Type__c == 'Textarea');
+				fieldInfo.isCheckbox = (sis.Field_Type__c == 'checkbox');
+				fieldInfo.isComboBox = (sis.Field_Type__c == 'ComboBox');
+				fieldInfo.isDependentFields = String.isNotEmpty(sis.Dependent_Section__c);
+				fieldInfo.isRadio = (sis.Field_Type__c == 'radio');
+				fieldInfo.isPickList = (sis.Field_Type__c == 'PickList');
+				fieldInfo.isUpload = sis.Is_Uploadable__c;
+				fieldInfo.isDisplay = (sis.Field_Type__c == 'display');
+				fieldInfo.isTableHeader = sis.Is_Table_Header__c;
+				fieldInfo.isSignaturePad = (sis.Field_Type__c == 'SignaturePad');
+				fieldInfo.type = sis.Field_Type__c;
+				section.sectionName = String.valueOf(sis.Section__c);
+				section.screenNo = Integer.valueOf(sis.Screen_No__c);
+				section.isSerialNoVisible = sis.Show_Serial__c;
+				section.fieldInfo = fieldInfo;
+				sectionMap.put(key, section);
+
+				if (String.isNotBlank(parentKey) && sectionMap.containsKey(parentKey)) {
+					sectionMap.get(parentKey).children.add(section);
+				} else {
+					roots.add(section);
+				}
+			}
+			res.data = roots;			
+        } catch (Exception e) {
+			res.error = new SciSystemInstallationFormHelper.ExceptionDetails(e);
+			Logger.error('Error',sObjectId).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+			logger.error('Error', e).addTags(new List<String>{ SciConstants.TOPIC_SYSTEMINSTALLATIONFORM });
+		} finally {
+			logger.savelog();
+		}
+		return res;
+    }
+}
